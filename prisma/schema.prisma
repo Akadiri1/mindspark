@@ -1,0 +1,186 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id              String    @id @default(uuid())
+  email           String    @unique
+  passwordHash    String
+  name            String
+  role            String    @default("student") // "student" or "parent"
+  emailVerified   DateTime? 
+  verifyToken     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Extended Profile
+  school          String?
+  grade           String?   // User-inputted string (e.g. "Primary 5")
+  gradeLevel      String?   // System-routed target ("kindergarten", "primary", "secondary", "university")
+
+  // Location
+  continent       String?
+  country         String?
+  state           String?
+  city            String?
+  localGovt       String?   // Local government area
+  latitude        Float?
+  longitude       Float?
+
+  // Parent-Child Heirarchy
+  parentId        String?
+  parent          User?     @relation("ParentChildren", fields: [parentId], references: [id], onDelete: SetNull)
+  children        User[]    @relation("ParentChildren")
+
+  // Profile Picture
+  profilePicture  String?   // Base64 data URL or file path
+
+  // CommSkills Integration
+  level           String    @default("Novice")
+  xp              Int       @default(0)
+  streak          Int       @default(0)
+  profileData     String?   // JSON object string representing communication profile
+
+  // Relations
+  lessonProgress   UserLessonProgress[]
+  practiceSessions PracticeSession[]
+  challenges       UserChallenge[]
+  badges           UserBadge[]
+  writingSessions  WritingSession[]
+  
+  // Social Hub Links
+  sentRequests     FriendRequest[] @relation("SentRequests")
+  receivedRequests FriendRequest[] @relation("ReceivedRequests")
+  sentMessages     Message[]       @relation("SentMessages")
+  receivedMessages Message[]       @relation("ReceivedMessages")
+}
+
+model FriendRequest {
+  id         String   @id @default(uuid())
+  senderId   String
+  receiverId String
+  status     String   @default("pending") // "pending", "accepted", "rejected"
+  createdAt  DateTime @default(now())
+  
+  sender   User @relation("SentRequests", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User @relation("ReceivedRequests", fields: [receiverId], references: [id], onDelete: Cascade)
+}
+
+model Message {
+  id         String   @id @default(uuid())
+  senderId   String
+  receiverId String
+  content    String
+  isFlagged  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  sender   User @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+}
+
+model Lesson {
+  id            String   @id @default(uuid())
+  module        Int
+  title         String
+  content       String   // Markdown or JSON
+  quizQuestions String   // JSON string of questions
+  xpValue       Int      @default(10)
+  progress      UserLessonProgress[]
+}
+
+model UserLessonProgress {
+  id          String   @id @default(uuid())
+  userId      String
+  lessonId    String
+  completed   Boolean  @default(false)
+  quizScore   Int?
+  completedAt DateTime?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+}
+
+model PracticeSession {
+  id           String   @id @default(uuid())
+  userId       String
+  type         String   // "interview", "conflict", "public_speaking", "debate", "free"
+  transcript   String   // JSON string of message history
+  feedbackJson String?  // JSON string of AI evaluation
+  score        Int?
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model DailyChallenge {
+  id             String          @id @default(uuid())
+  date           String          // e.g. "YYYY-MM-DD"
+  prompt         String
+  levelTarget    String          // e.g. "all", "Novice"
+  userChallenges UserChallenge[]
+}
+
+model UserChallenge {
+  id           String   @id @default(uuid())
+  userId       String
+  challengeId  String
+  response     String
+  aiFeedback   String?
+  score        Int?
+  completedAt  DateTime @default(now())
+
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge DailyChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+}
+
+model WritingSession {
+  id              String   @id @default(uuid())
+  userId          String
+  title           String
+  prompt          String?        // Assignment prompt / instructions
+  content         String         // Final document text
+  status          String         @default("draft") // "draft", "submitted"
+
+  // Aidify-style analytics (stored as JSON strings)
+  totalKeystrokes Int      @default(0)
+  totalPastes     Int      @default(0)
+  pastedChars     Int      @default(0)  // Characters pasted from external sources
+  totalDeletes    Int      @default(0)
+  wordCount       Int      @default(0)
+  revisionCount   Int      @default(0)  // Number of save/snapshot events
+  activeTimeMs    Int      @default(0)  // Milliseconds of active typing
+  idleTimeMs      Int      @default(0)  // Milliseconds idle (>5s gap)
+  snapshots       String   @default("[]") // JSON array of {timestamp, wordCount, content} for playback
+  events          String   @default("[]") // JSON array of {type, timestamp, data} for detailed log
+
+  startedAt       DateTime @default(now())
+  lastEditedAt    DateTime @default(now())
+  submittedAt     DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Badge {
+  id          String      @id @default(uuid())
+  name        String
+  description String
+  icon        String
+  criteria    String
+  userBadges  UserBadge[]
+}
+
+model UserBadge {
+  id        String   @id @default(uuid())
+  userId    String
+  badgeId   String
+  earnedAt  DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge Badge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+}
